@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="id">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>ZuFai</title
+  ><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #071b22;
+      color: #fff4d4;
+      font: 16px system-ui;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(940px, 98vw);
+      padding: 14px;
+    }
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font:
+        italic bold clamp(28px, 5vw, 48px) Arial Black,
+        sans-serif;
+      margin: 0;
+    }
+    header {
+      margin-bottom: 12px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      border: 1px solid #50766c;
+      border-radius: 22px;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    button {
+      background: #ffc54a;
+      color: #13352d;
+      font: inherit;
+      font-weight: bold;
+      border: 0;
+      border-radius: 20px;
+      padding: 8px 16px;
+      cursor: pointer;
+    }
+    footer {
+      margin-top: 10px;
+      font-size: 14px;
+    }
+    #status {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+  <main>
+    <header>
+      <h1 style="color: #ffc54a">ZuFai</h1>
+      <b id="status"></b>
+    </header>
+    <canvas
+      width="900"
+      height="550"
+      aria-label="Arena permainan tembak lauk"
+    ></canvas>
+    <footer>
+      <span>Klik / ketuk untuk menembak · Cocokkan 3 lauk sejenis</span>
+      <div>
+        <button id="sound">Suara aktif</button>
+        <button id="swap">Tukar lauk ⇄</button> <button id="play">Mulai</button>
+      </div>
+    </footer>
+    <small><a style="color:#aac4c4" href="https://www.youtube.com/shorts/XIksvS8mFrI">Suara tembakan dari Dustin &amp; Praz muntah</a></small>
+  </main>
+  <script src="audio.js"></script>
+  <script>
+    const canvas = document.querySelector("canvas"),
+      g = canvas.getContext("2d"),
+      play = document.querySelector("#play"),
+      statusEl = document.querySelector("#status");
+    const face = new Image(),
+      office = new Image();
+    face.src = "rifai.png";
+    office.src = "gm.png";
+    const sleepy = new Image();
+    sleepy.src = "begadang.png";
+    const tired = new Image();
+    tired.src = "lemas.png";
+    let level = 1;
+    let mouth = 0;
+    function portrait(x, y, size, open) {
+      const half = face.width / 2;
+      g.save();
+      g.shadowColor = "#071521";
+      g.shadowBlur = 9;
+      g.drawImage(
+        face,
+        open ? half : 0,
+        0,
+        half,
+        face.height,
+        x - size / 2,
+        y - size / 2,
+        size,
+        size,
+      );
+      g.restore();
+    }
+    const rice = new Image();
+    rice.src = "nasi.png";
+    const food = new Image();
+    food.src = "lauk.png";
+    const dishes = [
+      "Rendang",
+      "Ayam pop",
+      "Sayur nangka",
+      "Nasi putih",
+      "Telor balado",
+      "Daun singkong",
+      "Kepala kakap",
+    ];
+    const colors = [
+        "#d58b59",
+        "#fff2d3",
+        "#ffe34d",
+        "#ffffff",
+        "#ff5042",
+        "#79e949",
+        "#ff9799",
+      ],
+      cx = 450,
+      cy = 282,
+      gap = 25,
+      path = [];
+    let length = 0;
+    for (let i = 0; i <= 1800; i++) {
+      const t = i / 1800,
+        a = t * 8.1 - 2.8,
+        x = cx + Math.cos(a) * (422 - 240 * t),
+        y = cy + Math.sin(a) * (240 - 134 * t);
+      if (i) length += Math.hypot(x - path[i - 1].x, y - path[i - 1].y);
+      path.push({ x, y, s: length });
+    }
+    function point(s) {
+      let lo = 0,
+        hi = path.length - 1;
+      while (lo < hi) {
+        let m = (lo + hi) >> 1;
+        if (path[m].s < s) lo = m + 1;
+        else hi = m;
+      }
+      return path[lo];
+    }
+    let balls,
+      head,
+      shot,
+      ammo,
+      next,
+      score,
+      mode,
+      angle = -Math.PI / 2,
+      puffs = [],
+      last = 0;
+    function pick() {
+      return balls.length ? balls[Math.floor(Math.random() * balls.length)] : 0;
+    }
+    function reset() {
+      const count = 3 + Math.min(4, Math.floor((level - 1) / 2));
+      balls = Array.from({ length: 24 + 3 * level }, (_, i) => i % count);
+      for (let i = balls.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [balls[i], balls[j]] = [balls[j], balls[i]];
+      }
+      head = gap * (balls.length - 1);
+      score = 0;
+      ammo = pick();
+      next = pick();
+      shot = null;
+      mouth = 0;
+      puffs = [];
+      spray = [];
+      mode = "ready";
+      play.textContent = "Mulai";
+    }
+    function ball(x, y, r, c) {
+      if (c === 3) {
+        g.drawImage(rice, x - r, y - r, 2 * r, 2 * r);
+        return;
+      }
+      const w = food.width / 3,
+        h = food.height / 3;
+      const radius = r * 1.09;
+      g.drawImage(
+        food,
+        (c % 3) * w,
+        Math.floor(c / 3) * h,
+        w,
+        h,
+        x - radius,
+        y - radius,
+        2 * radius,
+        2 * radius,
+      );
+    }
+    function resolve(i) {
+      let combo = 1;
+      while (i >= 0 && i < balls.length) {
+        let l = i,
+          r = i;
+        while (l > 0 && balls[l - 1] === balls[i]) l--;
+        while (r + 1 < balls.length && balls[r + 1] === balls[i]) r++;
+        if (r - l < 2) break;
+        for (let j = l; j <= r; j++) {
+          const p = point(head - j * gap);
+          puffs.push({ ...p, life: 0.45, color: colors[balls[j]] });
+        }
+        const n = r - l + 1;
+        balls.splice(l, n);
+        head -= n * gap;
+        score += n * 10 * combo++;
+        if (!l || l >= balls.length || balls[l] !== balls[l - 1]) break;
+        i = l;
+      }
+      if (!balls.length) finish("win");
+    }
+    function finish(state) {
+      mode = state;
+      play.textContent =
+        state === "lost"
+          ? "Ulang level " + level
+          : level === 10
+            ? "Main dari awal"
+            : "Lanjut level " + (level + 1);
+    }
+    let spray = [];
+    function update(dt) {
+      for (const drop of spray) {
+        drop.vy += 770 * dt;
+        drop.x += drop.vx * dt;
+        drop.y += drop.vy * dt;
+        drop.life -= dt;
+      }
+      spray = spray.filter((drop) => drop.life > 0);
+      head += dt * (10 + level * 2);
+      if (head >= length) {
+        finish("lost");
+        return;
+      }
+      if (!shot) return;
+      if (mouth > 0.25) return;
+      if (Math.hypot(shot.x - cx, shot.y - cy) < 100) {
+        const speed = 0.27 + Math.random() * 0.52;
+        spray.push({
+          x: shot.x,
+          y: shot.y,
+          vx: shot.dx * speed + Math.random() * 170 - 85,
+          vy: shot.dy * speed + Math.random() * 170 - 85,
+          life: 0.18 + Math.random() * 0.21,
+          r: 1 + Math.random() * 3,
+        });
+      }
+      shot.x += shot.dx * dt;
+      shot.y += shot.dy * dt;
+      for (let i = 0; i < balls.length; i++) {
+        const s = head - i * gap,
+          p = point(s);
+        if (Math.hypot(shot.x - p.x, shot.y - p.y) > 23) continue;
+        const q = point(s + 3),
+          before =
+            (shot.x - p.x) * (q.x - p.x) + (shot.y - p.y) * (q.y - p.y) > 0;
+        const k = i + (before ? 0 : 1);
+        balls.splice(k, 0, shot.c);
+        head += gap;
+        shot = null;
+        resolve(k);
+        if (!balls.includes(ammo)) ammo = pick();
+        if (!balls.includes(next)) next = pick();
+        return;
+      }
+      if (shot.x < 0 || shot.x > 900 || shot.y < 0 || shot.y > 550) shot = null;
+    }
+    function aim(e) {
+      const b = canvas.getBoundingClientRect();
+      angle = Math.atan2(
+        ((e.clientY - b.top) * 550) / b.height - cy,
+        ((e.clientX - b.left) * 900) / b.width - cx,
+      );
+    }
+    canvas.onpointermove = aim;
+    canvas.onpointerdown = (e) => {
+      if (mode !== "run" || shot || mouth > 0) return;
+      aim(e);
+      hoek();
+      mouth = 0.34;
+      spray = [];
+      shot = {
+        x: cx,
+        y: cy,
+        dx: Math.cos(angle) * 640,
+        dy: Math.sin(angle) * 640,
+        c: ammo,
+      };
+      ammo = next;
+      next = pick();
+    };
+    play.onclick = () => {
+      if (mode === "run") {
+        mode = "pause";
+        play.textContent = "Lanjutkan";
+      } else {
+        if (mode === "win") level = (level % 10) + 1;
+        if (mode === "win" || mode === "lost") reset();
+        if (window.AudioContext) {
+          audioContext ??= new AudioContext();
+          if (!muted) audioContext.resume();
+        }
+        mode = "run";
+        play.textContent = "Jeda";
+      }
+    };
+    document.querySelector("#swap").onclick = () => {
+      if (mode === "run") [ammo, next] = [next, ammo];
+    };
+    function frame(now) {
+      const dt = Math.min(0.04, (now - last) / 1000);
+      last = now;
+      if (mode === "run") {
+        for (let k = 0; k < 4 && mode === "run"; k++) update(dt / 4);
+      }
+
+      if (mode === "run") mouth = Math.max(0, mouth - dt);
+      g.drawImage(office, 0, 0, 900, 550);
+      g.textAlign = "center";
+      if (mode === "ready") {
+        portrait(235, 275, 260, false);
+        g.fillStyle = "#071d2df2";
+        g.beginPath();
+        g.roundRect(365, 96, 500, 348, 24);
+        g.fill();
+        g.fillStyle = "#ffc54a";
+        g.font = "bold 16px Arial";
+        g.fillText("GRADE MASTER INDONESIA   /   JAKARTA", 615, 144);
+        g.font = "italic 900 36px Arial";
+        g.fillText("Rendang vs. Deadline", 615, 198);
+        g.fillStyle = "#fff5dd";
+        g.font = "20px Arial";
+        const lines = [
+          " “Nambah kuah aja, Bang.\u201d Tahu-tahu Pak Rifai",
+          "sudah habis dua bungkus nasi Padang.",
+          "Baru buka laptop, perutnya mual. Hueeek!",
+          "Muntahannya berubah jadi aneka lauk Padang",
+          "yang meluncur ke meja grading.",
+        ];
+        lines.forEach((line, i) => g.fillText(line, 615, 242 + i * 29));
+        g.fillStyle = "#ffc54a";
+        g.font = "bold 19px Arial";
+        g.fillText("Kejar deadline 5000 slab sebelum sore!", 615, 410);
+        statusEl.textContent = "Jakarta  ·  12.55 WIB";
+        requestAnimationFrame(frame);
+        return;
+      }
+      g.fillStyle = "#04172966";
+      g.fillRect(0, 0, 900, 550);
+      g.beginPath();
+      path.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+      g.lineCap = "round";
+      g.strokeStyle = "#47817b";
+      g.lineWidth = 34;
+      g.stroke();
+      g.strokeStyle = "#143c43";
+      g.lineWidth = 30;
+      g.stroke();
+      const end = point(length);
+      g.fillStyle = "#041a20";
+      g.beginPath();
+      g.arc(end.x, end.y, 22, 0, 7);
+      g.fill();
+      g.strokeStyle = "#edbc77";
+      g.lineWidth = 3;
+      g.stroke();
+      balls.forEach((c, i) => {
+        let p = point(head - i * gap);
+        ball(p.x, p.y, 13, c);
+      });
+
+      g.fillStyle = "#ffcd56";
+      g.font = "bold 14px Arial";
+      g.fillStyle = "#071b22";
+      g.fillRect(end.x - 76, end.y + 23, 152, 24);
+      g.fillStyle = "#ffd055";
+      g.fillText("Deadline 5000 Slab", end.x, end.y + 40);
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(angle);
+      g.strokeStyle = colors[ammo];
+      g.lineWidth = 3;
+      g.setLineDash([3, 9]);
+      g.beginPath();
+      g.moveTo(45, 0);
+      g.lineTo(550, 0);
+      g.stroke();
+      g.restore();
+      const recoil = mouth ? Math.sin((Math.PI * mouth) / 0.34) : 0;
+      portrait(
+        cx,
+        cy - 29 - 3 * recoil,
+        112 + 6 * recoil,
+        mouth > 0 && mouth < 0.31,
+      );
+      if (!mouth)
+        ball(cx + 41 * Math.cos(angle), cy + 41 * Math.sin(angle), 13, ammo);
+      g.fillStyle = "#071b22";
+      g.beginPath();
+      g.roundRect(254, 495, 392, 40, 20);
+      g.fill();
+      g.fillStyle = "white";
+      g.font = "bold 14px Arial";
+      g.fillText("Siap: " + dishes[ammo], 365, 520);
+      ball(278, 515, 16, ammo);
+      g.fillText("Lalu: " + dishes[next], 551, 520);
+      ball(462, 515, 16, next);
+
+      for (const drop of spray) {
+        g.fillStyle = drop.r > 3 ? "#cfac48" : "#e6e97d";
+        g.beginPath();
+        g.arc(
+          drop.x,
+          drop.y,
+          drop.r * Math.min(1, drop.life * 6),
+          0,
+          Math.PI * 2,
+        );
+        g.fill();
+      }
+      if (shot) {
+        const d = Math.hypot(shot.x - cx, shot.y - cy);
+        if (d > 0 && d < 150) {
+          const tail = Math.max(0, (d - 78) * 2);
+          g.save();
+          g.translate(cx, cy);
+          g.rotate(Math.atan2(shot.dy, shot.dx));
+          const liquid = g.createLinearGradient(tail, 0, d, 0);
+          liquid.addColorStop(0, "#9ba944");
+          liquid.addColorStop(0.48, "#ecce65");
+          liquid.addColorStop(1, colors[shot.c]);
+          g.fillStyle = liquid;
+          g.beginPath();
+          for (const side of [1, -1]) {
+            for (let i = 0; i <= 24; i++) {
+              const t = side === 1 ? i / 24 : 1 - i / 24;
+              const x = tail + (d - tail) * t;
+              const width =
+                (5 + 3 * Math.sin(x * 0.14 - d * 0.08) + t * 5) *
+                Math.min(1, (150 - d) / 55);
+              g.lineTo(x, side * width + 4 * Math.sin(t * Math.PI));
+            }
+          }
+          g.fill();
+          g.restore();
+        }
+        if (d > 12) ball(shot.x, shot.y, Math.min(13, d * 0.2), shot.c);
+      }
+      for (const f of puffs) {
+        g.globalAlpha = f.life / 0.45;
+        g.strokeStyle = f.color;
+        g.beginPath();
+        g.arc(f.x, f.y, 12 + (0.45 - f.life) * 50, 0, 7);
+        g.stroke();
+        if (mode === "run") f.life -= dt;
+      }
+      g.globalAlpha = 1;
+      puffs = puffs.filter((f) => f.life > 0);
+      statusEl.textContent =
+        "Level " +
+        level +
+        "/10   |   Skor " +
+        score +
+        "   ·   Sisa " +
+        balls.length;
+      if (mode === "win") {
+        g.fillStyle = "#061427e8";
+        g.fillRect(0, 0, 900, 550);
+        g.drawImage(
+          level === 10 ? sleepy : tired,
+          15,
+          112 + 5 * Math.sin(now / 420),
+          440,
+          440,
+        );
+        g.fillStyle = "#ffce59";
+        g.font = "bold 35px Arial";
+        g.fillText(
+          level === 10 ? "10 level tamat!" : "Level " + level + " beres!",
+          635,
+          220,
+        );
+        g.fillStyle = "white";
+        g.font = "22px Arial";
+        if (level === 10) {
+          g.fillText("gw mo nongkrong dulu ah sambil", 635, 264);
+          g.fillText("ngerokok sampai pagi.", 635, 292);
+        } else g.fillText("Slab aman. Saya yang perlu opname...", 635, 274);
+        g.fillText("Skor level " + score, 635, 326);
+      } else if (mode !== "run") {
+        g.fillStyle = "#05232bdf";
+        g.fillRect(0, cy - 62, 900, 124);
+        g.textAlign = "center";
+        g.fillStyle = "#fff3cf";
+        g.font = "italic bold 38px Georgia";
+        g.fillText(
+          {
+            ready: "ZuFai",
+            pause: "Jeda",
+
+            lost: "Deadline 5000 Slab",
+          }[mode],
+          cx,
+          cy,
+        );
+        g.font = "17px system-ui";
+        g.fillText(
+          mode === "ready"
+            ? "Habiskan semua lauk sebelum mencapai pusaran."
+            : mode === "pause"
+              ? "Tekan Lanjutkan untuk bermain."
+              : "Skor akhir " + score,
+          cx,
+          cy + 33,
+        );
+      }
+      requestAnimationFrame(frame);
+    }
+    reset();
+    play.disabled = true;
+    Promise.all([
+      rice.decode(),
+      food.decode(),
+      face.decode(),
+      office.decode(),
+      tired.decode(),
+      sleepy.decode(),
+    ]).then(() => {
+      play.disabled = false;
+      requestAnimationFrame(frame);
+    });
+  </script>
+</html>
+
